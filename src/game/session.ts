@@ -1,10 +1,9 @@
 import { addPlayer, advance, cleanName, createWorld, playerById } from './world'
 import type { World, Effect } from './world'
 import { pushCommand, runCommand } from './commands'
-import type { Command } from './commands'
+import type { Command, Packet } from './commands'
 import type { Snapshot } from '../server/api'
 
-interface Packet {seq:number;round:number;commands:Command[]}
 export type LinkStatus='solo'|'connected'|'retrying'
 class ConnectionError extends Error {
   constructor(public status:number,message:string) { super(message) }
@@ -59,11 +58,16 @@ export class Session {
   private serial=0
   private seq=0
   private pending:Command[]=[]
-  private inflight?:Packet
-  private acknowledgedRound=0
+  private pendingRound=0
+  private queue:Packet[]=[]
+  private inflight=new Set<number>()
+  private ticket=0
+  private lastApplied=0
+  private confirmed=0
+  private serverTime=0
   private sentAt=0
+  private due=Infinity
   private failures=0
-  private busy=false
   private timer=0
   get online(){ return !!this.code }
   get host(){return this.world.host===this.id}
@@ -79,8 +83,9 @@ export class Session {
     addPlayer(this.world,this.id,this.name)
     this.serial=0
     this.pending=[]
-    this.inflight=undefined
-    this.busy=false
+    this.inflight.clear()
+    this.queue=[]
+    this.due=Infinity
     this.failures=0
     clearTimeout(this.timer)
   }
@@ -96,9 +101,9 @@ export class Session {
     this.token=data.token
     this.id=data.id
     this.world=data.state
-    this.seq=data.seq
+    this.seq=this.confirmed=data.seq
+    this.serverTime=data.serverTime
     this.serial=data.state.serial
-    this.acknowledgedRound=data.state.round
     this.status='connected'
     this.sentAt=performance.now()
     remember(data.code,data.token)
@@ -128,13 +133,14 @@ export class Session {
   input(command:Command) {
     if(this.status==='retrying') return
     if(this.online) {
-      if(this.pending.length>=90) return
+      if(this.pending.length>=96) return
+      if(!this.pending.length)this.pendingRound=this.world.round
       pushCommand(this.pending,command)
     }
     const note=runCommand(this.world,this.id,command)
     if(this.online) {
-      if(!this.busy&&command.type!=='move') this.schedule(0)
-      else if(!this.busy&&this.pending.length===1) this.schedule(Math.max(0,82-(performance.now()-this.sentAt)))
+      if(command.type!=='move') this.schedule(0)
+      else if(this.pending.length===1) this.schedule(Math.max(0,94-(performance.now()-this.sentAt)))
     } else {
       this.effects()
       if(note) this.onNotice(note)
@@ -146,45 +152,53 @@ export class Session {
     this.serial=Math.max(this.serial,this.world.serial)
   }
   private schedule(ms:number) {
+    // At most two requests overlap. A player never has to wait for an
+    // idle state read before they can send a new command.
+    if(!this.online||this.inflight.size>=2||this.due<=performance.now()+ms)return
     clearTimeout(this.timer)
-    if(this.online) this.timer=window.setTimeout(()=>void this.poll(),ms)
+    this.due=performance.now()+ms
+    this.timer=window.setTimeout(()=>{this.due=Infinity;void this.poll()},ms)
   }
   private async poll() {
-    if(!this.online||this.busy) return
-    const gen=this.generation
-    this.busy=true
-    const start=this.sentAt=performance.now()
-    if(!this.inflight) {
+    if(!this.online||this.inflight.size>=2)return
+    const n=this.queue.reduce((sum,p)=>sum+p.commands.length,0)
+    if(this.pending.length&&this.queue.length<4&&n+this.pending.length<=100) {
+      // Include unacknowledged packets, in order, even if a previous request
+      // is still in flight. Either arrival order is safe on the server.
       const commands=this.pending
       this.pending=[]
-      this.inflight={commands,round:this.acknowledgedRound,seq:commands.length?++this.seq:this.seq}
-    }
-    let next=140
+      this.queue.push({seq:++this.seq,round:this.pendingRound,commands})
+    } else if(this.inflight.size) return
+    const gen=this.generation,ticket=++this.ticket
+    this.inflight.add(ticket)
+    const start=this.sentAt=performance.now()
+    const seq=this.seq
+    let retry=0
     try {
-      const data=await request({type:'sync',code:this.code,token:this.token,...this.inflight})
-      if(gen!==this.generation) return
+      const data=await request({type:'sync',code:this.code,token:this.token,packets:this.queue})
+      if(gen!==this.generation)return
       const elapsed=performance.now()-start
-      this.inflight=undefined
+      if(data.seq<this.confirmed||data.seq===this.confirmed&&
+        (data.serverTime<this.serverTime||data.serverTime===this.serverTime&&ticket<this.lastApplied))return
+      this.lastApplied=Math.max(this.lastApplied,ticket)
       this.failures=0
       this.status='connected'
-      // An older empty poll may finish after the local player pressed Start.
-      // Keep that pending command until the server actually sees it.
-      if(this.acknowledgedRound!==data.state.round&&this.world.round!==data.state.round) this.pending=[]
-      this.acknowledgedRound=data.state.round
+      this.confirmed=data.seq
+      this.serverTime=data.serverTime
+      this.queue=this.queue.filter(p=>p.seq>data.seq)
       this.world=data.state
-      if(this.world.mode==='playing') advance(this.world,Math.min(elapsed*.0005,.12))
+      if(this.world.mode==='playing') advance(this.world,Math.min(elapsed*.0005,.24))
       this.effects()
-      if(data.message) this.onNotice(data.message)
-      // Preserve motion and actions submitted while this request was in flight.
-      for(const command of this.pending) runCommand(this.world,this.id,command)
+      if(data.message)this.onNotice(data.message)
+      // A newer prediction must survive a response for an earlier position.
+      for(const packet of this.queue) if(packet.round===this.world.round)
+        for(const command of packet.commands)runCommand(this.world,this.id,command)
+      if(this.pendingRound===this.world.round) {
+        for(const command of this.pending)runCommand(this.world,this.id,command)
+      } else this.pending=[]
       this.onState()
-      const active=this.world.mode==='playing'
-      const action=this.pending.some(c=>c.type!=='move')
-      const interval=this.pending.length?(action?12:85):active?144:676
-      next=Math.max(8,interval-elapsed)
-      if(document.hidden) next=1100
     } catch (e) {
-      if(gen!==this.generation) return
+      if(gen!==this.generation||ticket<this.lastApplied||seq<this.confirmed)return
       if(e instanceof ConnectionError&&[400,401,403,404].includes(e.status)) {
         this.leave(false)
         this.onDisconnect(e.message)
@@ -192,12 +206,19 @@ export class Session {
       }
       this.failures++
       if(this.failures>=2) this.status='retrying'
-      next=Math.min(4400,255*2**this.failures)
+      retry=Math.min(4400,255*2**this.failures)
       this.onState()
     } finally {
-      if(this.generation===gen) {
-        this.busy=false
-        this.schedule(next)
+      this.inflight.delete(ticket)
+      if(this.generation===gen&&this.online) {
+        const active=this.world.mode==='playing'
+        const urgent=this.pending.some(c=>c.type!=='move')
+        const interval=this.pending.length?(urgent?0:94):active?144:676
+        // Do not poll twice when an existing request covers all new inputs.
+        if(this.pending.length||!this.inflight.size) {
+          const delay=document.hidden&&!this.pending.length?850:Math.max(8,interval-(performance.now()-this.sentAt))
+          this.schedule(retry||delay)
+        }
       }
     }
   }

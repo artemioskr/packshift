@@ -10,9 +10,12 @@ export default {
       try { return await roomApi(req,new D1Store(env.DB)) }
       catch {return Response.json({message:'Нет ответа от сервера комнаты'},{status:503})}
     }
-    if(pathname==='/'||pathname==='/index.html') return new Response(GAME_HTML,{
-      headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
-    })
+    const download=pathname==='/Posylochnaya.html'
+    if(pathname==='/'||pathname==='/index.html'||download) {
+      const headers=new Headers({'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'})
+      if(download)headers.set('Content-Disposition','attachment; filename="Posylochnaya.html"')
+      return new Response(GAME_HTML,{headers})
+    }
     return new Response('Не найдено',{status:404})
   }
 }

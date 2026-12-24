@@ -251,8 +251,9 @@ export class Hud {
     }
     const near=nearby(w,p)
     const valid=near?.valid
-    const isReturn=near?.id.startsWith('in')&&hand||near?.id.startsWith('fill')&&hand||near?.id==='bin0'
-    const recommended=valid&&(!guide?.target||guide?.target===near.id||!isReturn)
+    // The clickable objective follows the selected order, even while the
+    // courier walks past a different (also usable) rack or dispatch desk.
+    const recommended=valid&&(!guide?.target||guide?.target===near.id)
     const target=recommended?near.id:guide?.target
     this.currentObjective=target||''
     const same=target&&this.controls.dest===target
@@ -290,8 +291,9 @@ export class Hud {
       const c=stage.couriers.get(p.id)
       const point=stage.project(c?c.root.position:p,2.54)
       const text=p.id===id?'Вы':p.name
-      if(node.dataset.tag!==text+':'+p.color+':'+p.hand?.kind+':'+p.hand?.type) {
-        node.dataset.tag=text+':'+p.color+':'+p.hand?.kind+':'+p.hand?.type
+      const tagKey=text+':'+p.color+':'+JSON.stringify(p.hand)
+      if(node.dataset.tag!==tagKey) {
+        node.dataset.tag=tagKey
         node.style.setProperty('--color',PLAYER_COLORS[p.color])
         node.innerHTML='<b>'+escapeHtml(text)+'</b>'+(p.hand?'<span>'+artItem(p.hand)+'</span>':'')+'<i></i>'
       }
@@ -353,7 +355,7 @@ export class Hud {
     }
     if(e.type==='late') this.notice('Время заказа '+ticket(e.value!)+' истекло')
     if(e.type==='pass') this.notice(e.actor===this.session.id?'Груз передан · '+e.text:'Груз получает '+e.text)
-    if(e.type==='join'||e.type==='leave') this.notice((e.text||'Курьер')+(e.type==='join'?' в команде':' вышел из комнаты'))
+    if(e.type==='join'||e.type==='leave') this.notice((e.text||'Курьер')+(e.type==='join'?' в команде':' покидает комнату'))
     if(e.type==='send'&&(!byOrder(this.session.world,this.selected))) this.selected=0
   }
   notice(text:string) {

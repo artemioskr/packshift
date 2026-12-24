@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { C, PI, TAU, ball, batch, box, cyl, group, lathe, lit, mesh, part, recycle, shadow, surface, texture, torus, tube, wedge } from './shapes'
 import type { Parent } from './shapes'
-import { PLAYER_COLORS, distance } from '../game/levels'
+import { PLAYER_COLORS, clamp, distance } from '../game/levels'
 import type { Player } from '../game/world'
 import { makeItem } from './items'
 
@@ -117,6 +117,9 @@ export class Courier {
   stride=0
   last:{x:number;z:number}
   direction=0
+  private lastChange=-1
+  private duration=.105
+  private from=new T.Vector3()
   color:number
   blinkTime=0
   constructor(parent:Parent,p:Player) {
@@ -144,8 +147,25 @@ export class Courier {
   update(p:Player,t:number,dt:number,ready:boolean,me:boolean) {
     const dist=distance(p,this.last), moving=dist>.004&&!ready
     this.last.x=p.x;this.last.z=p.z
-    if(me||dist>3) this.root.position.set(p.x,0,p.z)
-    else this.root.position.lerp(new T.Vector3(p.x,0,p.z),1-Math.exp(-18*dt))
+    const pos=this.root.position
+    if(me||ready||!dt||dist>4.25) {
+      pos.set(p.x,0,p.z)
+      this.lastChange=-1
+    } else {
+      if(moving) {
+        // Blend remote poses over the measured time between snapshots. A
+        // new snapshot always starts at the currently visible position.
+        const spacing=t-this.lastChange
+        this.duration=this.lastChange<0||spacing>.42?.108:clamp(spacing*.9,.066,.235)
+        this.from.copy(pos)
+        this.lastChange=t
+      }
+      if(this.lastChange>=0) {
+        const k=clamp((t-this.lastChange+dt)/this.duration,0,1)
+        const alpha=k*(1.16-.16*k)
+        pos.set(this.from.x+(p.x-this.from.x)*alpha,0,this.from.z+(p.z-this.from.z)*alpha)
+      } else pos.set(p.x,0,p.z)
+    }
     const speed=moving||(!me&&distance({x:this.root.position.x,z:this.root.position.z},p)>.063)?1:0
     this.stride+=(speed-this.stride)*(1-Math.exp(-16*dt))
     const run=this.stride

@@ -34,6 +34,7 @@ const icons:Record<string,string>={
   help:'<circle cx="12" cy="12" r="10.8" fill="currentColor" stroke="none"/><path d="M8.8 8.5c.3-3.3 6.8-3.5 6.5 0-.1 2.2-3.4 2.7-3.4 5.2" stroke="#263956" stroke-width="2.8"/><circle cx="11.9" cy="17.6" r="1.55" fill="#263956" stroke="none"/>',
   clock:'<circle cx="12" cy="13.5" r="8.9"/><path d="M12 9v5l3 2M9.3 1.4h5.4M12 1.5v3M18.5 6l1.9-2" stroke-width="2.6"/>',
   copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 4V3a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h1"/>',
+  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   exit:'<path d="M10 3H4a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h6m6-4 5-5-5-5m5 5H9"/>',
   link:'<path d="m10 14 4-4M9 8l2-2 1.5-1.5a5 5 0 0 1 7 7L16 15m-1 1-2 2-1.5 1.5a5 5 0 0 1-7-7L8 9"/>',
   restart:'<path d="M4 6v6h6M4 12a8.6 8.6 0 1 1 1.8 5.3"/>',

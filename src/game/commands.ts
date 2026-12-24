@@ -5,6 +5,7 @@ import type { Action, World } from './world'
 
 export type Move={ type:'move'; dt:number; x:number; z:number; auto:boolean }
 export type Command=Move|Action
+export interface Packet {seq:number;round:number;commands:Command[]}
 
 // The client predicts these same inputs between authoritative snapshots.
 export function runCommand(w:World,id:string,c:Command) {

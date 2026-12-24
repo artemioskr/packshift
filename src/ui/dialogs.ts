@@ -46,7 +46,7 @@ export class Dialogs {
     }
     this.modal.onkeydown=e=>{
       if(e.key==='Tab') {
-        const focusable=Array.from(this.modal.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')).filter(n=>n.getClientRects().length)
+        const focusable=Array.from(this.modal.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]')).filter(n=>n.getClientRects().length)
         if(focusable.length) {
           const index=focusable.indexOf(document.activeElement as HTMLElement)
           if(index<0||index===(e.shiftKey?0:focusable.length-1)){
@@ -223,11 +223,12 @@ export class Dialogs {
         title=paused?'Пауза':whenReady?'Настройки':'Меню'
         canClose=!paused||s.host
         const options=toggle('sound','Звук','sound',!muted)+toggle('music','Музыка','music',this.sound.music)+toggle('hints','Подсказки','target',this.hud.hints)
+        const offline=whenReady&&!isOfflineFile()?`<a class="btn menu-btn flat" href="/Posylochnaya.html" download="Posylochnaya.html">${icon('download')}Скачать для игры без сети</a>`:''
         const fullscreen=document.fullscreenEnabled?button('fullscreen',document.fullscreenElement?'Выйти из полного экрана':'На весь экран',document.fullscreenElement?'collapse':'full','flat'):''
         content=`${paused&&!s.host?'<p class="note">Ведущий поставил смену на паузу.</p>':''}
           ${playing?'<p class="note">Команда продолжает смену.</p>':''}
           <div class="options">${options}</div>
-          <div class="flat-list">${fullscreen}${button('help','Как играть','help','flat')}
+          <div class="flat-list">${fullscreen}${button('help','Как играть','help','flat')}${offline}
             ${s.online?button('room','Комната '+s.code,'people','flat'):''}
             ${paused&&s.host?button('restart','Начать заново','restart','flat')+button('end','Выйти в меню','home','flat'):''}
             ${s.online?button('leave','Покинуть комнату','exit','flat danger'):''}
@@ -258,14 +259,15 @@ export class Dialogs {
             <span>${keys('Q')} Передать / положить</span><span>${keys('Shift')} Рывок</span>
             <span>${keys('R')} Метка для команды</span><span>${keys('Esc')} Меню</span>
           </div>
-          <p class="mini-note">Передача работает, если напарник рядом и у него свободны руки. Лишнее можно вернуть в корзину. Серия доставок без просрочек даёт до 50 дополнительных очков за заказ.</p>
+          <p class="mini-note">Передайте груз напарнику рядом, если у него свободны руки. Удерживайте палец на складе или нажмите правую кнопку мыши, чтобы поставить метку для команды. Лишнее можно вернуть в корзину. Серия доставок без просрочек даёт до 50 дополнительных очков за заказ.</p>
           ${button('close','Понятно','check','btn-gold')}`
         break
       }
       case 'connect': {
         title='Играть вместе';headerIcon='people'
         if(isOfflineFile()){
-          content='<p class="note">В этом файле доступна одиночная смена без интернета. Для сетевой игры откройте сайт или запустите сервер из комплекта.</p>'+button('close','На склад','play','btn-gold')
+          content=`<p class="note">Этот файл работает без интернета. Чтобы создать комнату или войти по коду, подключитесь к сети и откройте сайт.</p>
+            <a class="btn menu-btn btn-blue online-link" href="https://packshift-express.artemio-skr.chatgpt.site/" target="_blank" rel="noopener noreferrer">${icon('people')}Открыть сетевую игру</a>`+button('close','На склад','play','btn-gold')
         } else {
           const joinForm=`<div class="code-field"><label for="code">Код комнаты</label><div class="join-row"><input id="code" maxlength="5" spellcheck="false" placeholder="XXXXX" autocomplete="off" autocapitalize="characters" value="${this.invite}">${button('join','Войти','','btn-blue')}</div></div>`
           const createBtn=button('create','Создать комнату','plus','btn-gold')

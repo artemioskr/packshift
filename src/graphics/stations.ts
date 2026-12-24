@@ -139,9 +139,9 @@ function supply(parent:Parent,s:Station) {
     box(g,w-.47,.127,.144,color,0,.908,sign*(d/2-.146),.036)
   }
   const front=group(g,0,.542,d/2+.033)
-  front.rotation.x=-.174
-  box(front,w-.462,.447,.113,C.shadow,0,0,0,.071)
-  print(front,FILLS[s.slot].toUpperCase(),w-.632,.281,0,0,.063)
+  front.rotation.x=-.318
+  box(front,w-.355,.476,.113,C.shadow,0,0,0,.071)
+  print(front,FILLS[s.slot].toUpperCase(),w-.515,.359,0,0,.063)
   shadow(g,0,.009,1.746,1.117,.962,.582,true)
   return g
 }
@@ -236,7 +236,7 @@ export class Stations {
         break
       case 'fill': {
         supply(g,s)
-        const m=filler(this.root,s.slot,s.slot===0?1.25:1.423)
+        const m=filler(staticGroup,s.slot,s.slot===0?1.25:1.423)
         m.position.set(s.x,1.001,s.z)
         this.supplies.push(m)
         break

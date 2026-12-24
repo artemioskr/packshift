@@ -49,7 +49,48 @@ function shadowFactor(shadow:Float32Array,x:number,y:number,z:number) {
   return 1-sum*.0182
 }
 
-function drawMesh(buf:BufferSet,m:T.Mesh,projection:T.Matrix4,depthOnly:boolean,shade?:Float32Array) {
+// Sun projection is orthographic. Each scan line of a triangle covers a
+// contiguous span, with a constant depth increment. Keep this inner loop
+// separate from textured drawing, especially for long, thin guardrails.
+function shadowDepth(target:Float32Array,m:T.Mesh) {
+  const geo=m.geometry as T.BufferGeometry, pos=geo.attributes.position.array
+  const p=temp.multiplyMatrices(lightProj,m.matrixWorld).elements
+  const f=vertexBuffer(Math.ceil(pos.length/stride))
+  for(let i=0;i<pos.length;i+=3) {
+    const x=pos[i],y=pos[i+1],z=pos[i+2]
+    f[i]=(1+p[0]*x+p[4]*y+p[8]*z+p[12])*sunSize/2
+    f[i+1]=(1-p[1]*x-p[5]*y-p[9]*z-p[13])*sunSize/2
+    f[i+2]=1-p[2]*x-p[6]*y-p[10]*z-p[14]
+  }
+  const index=geo.index?.array, len=index?index.length:pos.length/3
+  for(let i=0;i<len;i+=3) {
+    let a=(index?index[i]:i)*3,b=(index?index[i+1]:i+1)*3,c=(index?index[i+2]:i+2)*3
+    if(f[a+1]>f[b+1]){const k=a;a=b;b=k}
+    if(f[b+1]>f[c+1]){const k=b;b=c;c=k}
+    if(f[a+1]>f[b+1]){const k=a;a=b;b=k}
+    const ay=f[a+1],by=f[b+1],cy=f[c+1]
+    const y0=Math.max(0,Math.ceil(ay-.5)),y1=Math.min(sunSize-1,Math.floor(cy-.5))
+    if(y0>y1)continue
+    const ax=f[a],bx=f[b],cx=f[c],az=f[a+2],bz=f[b+2],cz=f[c+2]
+    const area=(cx-ax)*(by-ay)-(bx-ax)*(cy-ay)
+    if(Math.abs(area)<.014)continue
+    const dx=((cy-by)*(az-cz)+(ay-cy)*(bz-cz))/area
+    const dy=((bx-cx)*(az-cz)+(cx-ax)*(bz-cz))/area
+    const ac=(cx-ax)/(cy-ay)
+    const ab=by===ay?0:(bx-ax)/(by-ay),bc=by===cy?0:(cx-bx)/(cy-by)
+    for(let y=y0;y<=y1;y++) {
+      const cy0=y+.5
+      const x= ax+(cy0-ay)*ac
+      const end=cy0<by?ax+(cy0-ay)*ab:bx+(cy0-by)*bc
+      const left=Math.max(0,Math.ceil(Math.min(x,end)-.5)),right=Math.min(sunSize-1,Math.floor(Math.max(x,end)-.5))
+      let z=az+dx*(left+.5-ax)+dy*(cy0-ay)
+      for(let j=y*sunSize+left,last=y*sunSize+right;j<=last;j++,z+=dx)
+        if(z>target[j])target[j]=z
+    }
+  }
+}
+
+function drawMesh(buf:BufferSet,m:T.Mesh,projection:T.Matrix4,shade?:Float32Array) {
   const geo=m.geometry as T.BufferGeometry, mat=m.material as T.MeshPhongMaterial|T.MeshBasicMaterial
   const a=geo.attributes, count=a.position.count
   const pos=a.position.array, n=a.normal?.array, rgb=a.color?.array, uv=a.uv?.array
@@ -70,8 +111,7 @@ function drawMesh(buf:BufferSet,m:T.Mesh,projection:T.Matrix4,depthOnly:boolean,
     const inv=1/(p[3]*x+p[7]*y+p[11]*z+p[15])
     f[q]=(1+(p[0]*x+p[4]*y+p[8]*z+p[12])*inv)*width/2
     f[q+1]=(1-(p[1]*x+p[5]*y+p[9]*z+p[13])*inv)*height/2
-    f[q+2]=depthOnly?1-(p[2]*x+p[6]*y+p[10]*z+p[14]):inv
-    if(depthOnly) continue
+    f[q+2]=inv
     if(shaded) {
       normalVec.set(n[j],n[j+1],n[j+2]).applyMatrix3(invNormal).normalize()
       const key=Math.max(0,normalVec.dot(sunDir)),rim=Math.max(0,normalVec.dot(rimDir)),side=Math.max(0,normalVec.dot(sideDir))
@@ -106,7 +146,7 @@ function drawMesh(buf:BufferSet,m:T.Mesh,projection:T.Matrix4,depthOnly:boolean,
     const ia=(index?index[i]:i)*stride,ib=(index?index[i+1]:i+1)*stride,ic=(index?index[i+2]:i+2)*stride
     const ax=f[ia],ay=f[ia+1],bx=f[ib],by=f[ib+1],cx=f[ic],cy=f[ic+1]
     const area=(cx-ax)*(by-ay)-(bx-ax)*(cy-ay)
-    if(depthOnly?Math.abs(area)<.014:area<.014) continue
+    if(area<.014) continue
     const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-.5)), x1=Math.min(width-1,Math.floor(Math.max(ax,bx,cx)-.5))
     const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-.5)), y1=Math.min(height-1,Math.floor(Math.max(ay,by,cy)-.5))
     if(x1<x0||y1<y0) continue
@@ -120,7 +160,6 @@ function drawMesh(buf:BufferSet,m:T.Mesh,projection:T.Matrix4,depthOnly:boolean,
         if(u<-.00001||v<-.00001||w<-.00001) continue
         const z=az*u+bz*v+cz*w
         if(z<=depth[off]) continue
-        if(depthOnly){depth[off]=z;continue}
         let red=f[ia+3]*u+f[ib+3]*v+f[ic+3]*w
         let green=f[ia+4]*u+f[ib+4]*v+f[ic+4]*w
         let blue=f[ia+5]*u+f[ib+5]*v+f[ic+5]*w
@@ -159,6 +198,28 @@ function drawMesh(buf:BufferSet,m:T.Mesh,projection:T.Matrix4,depthOnly:boolean,
   }
 }
 
+// Resolve the static pass once, with alpha-correct silhouette edges. The
+// moving objects retain a full depth test against the resulting warehouse.
+function resolve2x(src:BufferSet):BufferSet {
+  const w=src.w/2,h=src.h/2,step=src.w
+  const pixels=new Uint8ClampedArray(w*h*4),depth=new Float32Array(w*h)
+  const p=src.pixels,d=src.depth
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const j=y*w+x, i=(y*step+x)*2
+    const a=4*i,b=a+4,c=a+step*4,e=c+4
+    const alpha=p[a+3]+p[b+3]+p[c+3]+p[e+3]
+    if(!alpha)continue
+    pixels[4*j+3]=alpha/4
+    if(alpha===1020) {
+      for(let k=0;k<3;k++)pixels[j*4+k]=(p[a+k]+p[b+k]+p[c+k]+p[e+k])/4
+    } else for(let k=0;k<3;k++){
+      pixels[j*4+k]=(p[a+k]*p[a+3]+p[b+k]*p[b+3]+p[c+k]*p[c+3]+p[e+k]*p[e+3])/alpha
+    }
+    depth[j]=Math.max(d[i],d[i+1],d[i+step],d[i+step+1])
+  }
+  return {w,h,pixels,depth}
+}
+
 export class RasterRenderer implements CameraRenderer {
   private ctx:CanvasRenderingContext2D
   private raster!:BufferSet
@@ -189,18 +250,21 @@ export class RasterRenderer implements CameraRenderer {
       const width=Math.max(w,Math.ceil(w*extent.x)+12)
       shifted.elements[0]*=w/width
       const pv=shifted.multiply(cam.matrixWorldInverse)
-      const layer:BufferSet={w:width,h,depth:new Float32Array(width*h),pixels:new Uint8ClampedArray(width*h*4)}
+      const aa=this.ratio<1.38&&width*h<=1_300_000?2:1
+      const samples=width*h*aa*aa
+      const paint:BufferSet={w:width*aa,h:h*aa,depth:new Float32Array(samples),pixels:new Uint8ClampedArray(samples*4)}
       const scroll:T.Mesh[]=[], decals:T.Mesh[]=[], opaque:T.Mesh[]=[]
-      const shadow={w:sunSize,h:sunSize,depth:new Float32Array(sunSize*sunSize),pixels:new Uint8ClampedArray(0)}
+      const shadow=new Float32Array(sunSize*sunSize)
       root.traverseVisible(obj=>{
         if(!(obj instanceof T.Mesh)) return
         if(obj.material.map?.wrapS===T.RepeatWrapping) scroll.push(obj)
         else if(obj.material.transparent) decals.push(obj)
         else opaque.push(obj)
-        if(obj.castShadow) drawMesh(shadow,obj,lightProj,true)
+        if(obj.castShadow) shadowDepth(shadow,obj)
       })
-      for(const m of opaque) drawMesh(layer,m,pv,false,m.receiveShadow?shadow.depth:undefined)
-      for(const m of decals) drawMesh(layer,m,pv,false)
+      for(const m of opaque) drawMesh(paint,m,pv,m.receiveShadow?shadow:undefined)
+      for(const m of decals) drawMesh(paint,m,pv)
+      const layer=aa===2?resolve2x(paint):paint
       this.cache={root,zoom:cam.zoom,width,height:h,layer,scroll}
     }
     const {layer,scroll,width}=this.cache
@@ -214,13 +278,13 @@ export class RasterRenderer implements CameraRenderer {
       depth.set(layer.depth.subarray(x,x+w),j*w)
     }
     const trans:T.Mesh[]=[]
-    for(const s of scroll) drawMesh(this.raster,s,proj,false)
+    for(const s of scroll) drawMesh(this.raster,s,proj)
     back.traverseVisible(o=>{
       if(!(o instanceof T.Mesh)) return
       if(o.material.transparent) trans.push(o)
-      else drawMesh(this.raster,o,proj,false)
+      else drawMesh(this.raster,o,proj)
     })
-    for(const o of trans) drawMesh(this.raster,o,proj,false)
+    for(const o of trans) drawMesh(this.raster,o,proj)
     this.ctx.putImageData(this.image,0,0)
   }
   dispose(){this.cache=undefined}

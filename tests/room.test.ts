@@ -108,3 +108,48 @@ for(const [kind,factory] of Object.entries({memory:()=>new MemoryStore(),d1:loca
     await send({type:'join',code},404)
   })
 }
+for(const [kind,factory] of Object.entries({memory:()=>new MemoryStore(),d1:localSqlite})){
+  test(kind+': a delayed command cannot undo or duplicate a newer update',async()=>{
+    const store=factory()
+    const {send,tick,sync}=setup(store)
+    const a=await send({type:'create',name:'Аня'})
+    const b=await send({type:'join',code:a.code,name:'Том'})
+    const first={seq:1,round:0,commands:[{type:'start'}]}
+    const motion={seq:2,round:1,commands:[{type:'move',x:1,z:0,dt:.1,auto:false}]}
+    const request={type:'sync',code:a.code,token:a.token}
+    const sent=await send({...request,packets:[first,motion]})
+    assert.equal(sent.seq,2)
+    assert.equal(sent.state.round,1)
+    assert.equal(sent.state.mode,'playing')
+    assert.ok(Math.abs(sent.state.players[0].x-.52)<.001)
+    tick(190)
+    const late=await send({...request,packets:[first]})
+    assert.equal(late.seq,2)
+    assert.deepEqual(late.state.players,sent.state.players)
+    for(let i=0;i<32;i++) {
+      tick(105)
+      const ack=await send({...request,packets:[first,motion]})
+      assert.equal(ack.seq,2)
+    }
+    const row=(await store.get(a.code))!
+    assert.ok(row.state.split('\n').length<=10)
+    const synced=await sync(b)
+    assert.deepEqual(synced.state.players,sent.state.players)
+    assert.equal(synced.state.round,1)
+    assert.equal(synced.state.serial,2)
+  })
+  test(kind+': compacting a snapshot preserves a simultaneous append, including Unicode',async()=>{
+    const store=factory()
+    const {send}=setup(store)
+    const a=await send({type:'create',name:'Иван 𐐀'})
+    const prefix=(await store.append(a.code,'{"test":1}',50005,100))!
+    const second=(await store.append(a.code,'{"test":2}',50006,4000000))!
+    const shortened='{"ok":1}'
+    assert.ok(await store.compact(a.code,prefix,shortened,0))
+    assert.ok(!await store.compact(a.code,prefix,shortened,0))
+    const row=(await store.get(a.code))!
+    assert.equal(row.state,shortened+'\n{"test":2}')
+    assert.equal(row.version,second.version)
+    assert.equal(row.expires,second.expires)
+  })
+}

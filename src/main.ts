@@ -41,11 +41,11 @@ async function init() {
     const width=$('game').clientWidth, height=$('game').clientHeight
     const header=document.querySelector<HTMLElement>('.top')!.getBoundingClientRect()
     const footer=document.querySelector<HTMLElement>('.bottom')!.getBoundingClientRect()
-    const portrait=width<height*.91
+    const portrait=window.matchMedia('(max-width:730px) and (orientation:portrait), (max-aspect-ratio:91/100)').matches
     const ready=session.world.mode==='ready'
     const playing=portrait&&!ready
     let top=header.bottom, bottom=height-footer.top
-    if(!ready&&!portrait) top+=Math.max(3,Math.min(11,.011*height))
+    if(!portrait) top+=Math.min(4,.005*height)
     if(portrait&&ready) {
       // The room invitation button sits between Start and Help on phones.
       top+=Math.max(0,(height-top-bottom)*.012)
@@ -56,11 +56,9 @@ async function init() {
     layoutKey=key
     stage.resize({width,height,left:space,right:space,top,bottom,portrait:playing})
   }
-  let nextLayout=0
-  function requestLayout() {
-    if(nextLayout)cancelAnimationFrame(nextLayout)
-    nextLayout=requestAnimationFrame(()=>{nextLayout=0;resize()})
-  }
+  // Resizing clears the canvas. Apply it in the same frame as the next draw.
+  let nextLayout=false
+  function requestLayout() {nextLayout=true}
   hud.onLayout=requestLayout
   window.addEventListener('resize',requestLayout)
   window.visualViewport?.addEventListener('resize',requestLayout)
@@ -99,6 +97,7 @@ async function init() {
       const playing=mode==='playing'
       const minDraw=playing?0:mode==='ready'?1000/35:1000/12
       if(!started||t-lastDraw>=minDraw||nextLayout){
+        if(nextLayout){nextLayout=false;resize()}
         const dt=Math.min(.133,Math.max(0,(t-lastDraw)*.001))
         lastDraw=t
         stage.update(session.world,session.id,dt,hud.guide()?.target)

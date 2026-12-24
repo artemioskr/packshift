@@ -14,7 +14,12 @@ export class Controls {
   private stick={x:0,z:0}
   private reroute=0
   private jam=0
-  private pingAt=0
+  private pingAt=-1000
+  private press?:{pointer:number;timer:number;act:()=>void}
+  private cancelPress() {
+    if(this.press)clearTimeout(this.press.timer)
+    this.press=undefined
+  }
   walking=false
   blocked=()=>false
   openMenu=()=>{}
@@ -43,10 +48,25 @@ export class Controls {
       const id=stage.pick(x,y,session.world)
       if(!id&&(Math.abs(pt.x)>11.25||Math.abs(pt.z)>5.89)) return
       canvas.focus({preventScroll:true})
-      if(id) this.go(id)
-      else this.goTo(pt)
+      const act=()=>{if(id)this.go(id);else this.goTo(pt)}
+      if(e.pointerType==='touch'&&session.online&&session.world.mode==='playing') {
+        this.cancelPress()
+        canvas.setPointerCapture(e.pointerId)
+        const timer=window.setTimeout(()=>{
+          this.press=undefined
+          this.ping(stationById(session.world,id||'')||pt)
+        },455)
+        this.press={pointer:e.pointerId,timer,act}
+      } else act()
       stage.hover=''
     })
+    canvas.addEventListener('pointerup',e=>{
+      if(this.press?.pointer!==e.pointerId)return
+      const {act}=this.press
+      this.cancelPress()
+      if(!this.blocked())act()
+    })
+    canvas.addEventListener('pointercancel',e=>{if(this.press?.pointer===e.pointerId)this.cancelPress()})
   }
   bindStick(base:HTMLElement) {
     const nub=base.firstElementChild as HTMLElement
@@ -115,6 +135,7 @@ export class Controls {
     this.reroute=0
   }
   stop() {
+    this.cancelPress()
     this.keys.clear()
     this.stick.x=this.stick.z=0
     this.walking=false

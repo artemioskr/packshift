@@ -33,7 +33,8 @@ const server=createServer(async (req,res)=>{
       const data=await roomApi(new Request(url,{method:'POST',headers,body:Buffer.concat(chunks).toString()}),store)
       res.writeHead(data.status,Object.fromEntries(data.headers))
       res.end(await data.text())
-    } else if(url.pathname==='/'||url.pathname==='/index.html') {
+    } else if(url.pathname==='/'||url.pathname==='/index.html'||url.pathname==='/Posylochnaya.html') {
+      if(url.pathname==='/Posylochnaya.html')res.setHeader('content-disposition','attachment; filename="Posylochnaya.html"')
       const gzip=!dev&&req.headers['accept-encoding']?.includes('gzip')
       const body=dev?await readFile(home):gzip?compressed:initial
       if(gzip) res.setHeader('content-encoding','gzip')

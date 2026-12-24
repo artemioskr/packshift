@@ -67,11 +67,6 @@ export class Stage {
   private clickRipple?:T.Mesh
   private confetti:Confetti[]=[]
   private sunlight:T.DirectionalLight
-  private lights:T.Light[]=[]
-  private quality=1
-  private performanceTimer=0
-  private performanceFrames=0
-  private countBad=0
   private lastRatio=0
   private staticDirty=true
   private originalTarget=new T.Vector3(0,.676,0)
@@ -148,7 +143,8 @@ export class Stage {
   }
   private setRatio() {
     const {width,height}=this.layout
-    const scale=clamp(Math.min(window.devicePixelRatio||1,Math.sqrt(4_000_000/width/height)),1,2.15)*this.quality
+    const budget=this.renderer instanceof RasterRenderer?1_760_000:4_000_000
+    const scale=clamp(Math.min(window.devicePixelRatio||1,Math.sqrt(budget/width/height)),.62,2.15)
     if(this.lastRatio!==scale) {
       this.renderer.setPixelRatio(scale)
       this.lastRatio=scale
