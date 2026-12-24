@@ -1,0 +1,14 @@
+node_modules
+dist
+output
+outputs
+standalone
+.sites-runtime
+*.log
+*.tmp
+.env*
+*.sqlite*
+.wrangler
+*.tar.gz
+*.zip
+.DS_Store
